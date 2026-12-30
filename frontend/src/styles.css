@@ -48,6 +48,11 @@ td small { display: block; color: #55716a; margin-top: .25rem; }
 .stock-low { color: #a13b32; background: #fff0ef; }
 .stock-ok { color: #0f766e; background: #e7f5ef; }
 .empty-copy { color: #55716a; }
+.edit-panel { margin-top: 1.5rem; padding: 1.5rem; background: #eef8f4; border: 1px solid #b8d4ca; border-radius: 16px; }
+.edit-panel h3 { margin-top: 0; }
+.edit-actions { display: flex; align-items: end; gap: .75rem; }
+.row-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.button-danger { background: #fff0ef; color: #a13b32; border: 1px solid #efc5c0; }
 @media (max-width: 760px) { .topbar, .page-heading { align-items: flex-start; flex-direction: column; } .user-actions { flex-wrap: wrap; } .metrics-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 900px) { .form-grid, .operations-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 700px) { .operations-grid { grid-template-columns: 1fr; } }

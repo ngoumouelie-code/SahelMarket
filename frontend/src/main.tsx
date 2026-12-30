@@ -93,6 +93,27 @@ function ProductForm({ businessId, onCreated }: { businessId: string; onCreated:
   </div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter le produit'}</button></form>
 }
 
+function ProductEditForm({ product, onSaved, onCancel }: { product: Product; onSaved: (product: Product) => void; onCancel: () => void }) {
+  const [form, setForm] = useState({ name: product.name, category: product.category ?? '', unit: product.unit, purchase_price: String(product.purchase_price), sale_price: String(product.sale_price), low_stock_threshold: String(product.low_stock_threshold) })
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const update = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }))
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError('')
+    if (!supabase) return
+    const purchasePrice = Number(form.purchase_price); const salePrice = Number(form.sale_price); const threshold = Number(form.low_stock_threshold)
+    if (!form.name.trim() || !form.unit.trim() || [purchasePrice, salePrice, threshold].some((value) => !Number.isFinite(value) || value < 0)) { setError('Vérifiez le nom, l’unité et les montants.'); return }
+    setSaving(true)
+    const { data, error: updateError } = await supabase.from('products').update({ name: form.name.trim(), category: form.category.trim() || null, unit: form.unit.trim(), purchase_price: purchasePrice, sale_price: salePrice, low_stock_threshold: threshold }).eq('id', product.id).select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').single()
+    setSaving(false)
+    if (updateError) { setError(updateError.message); return }
+    onSaved(data)
+  }
+
+  return <div className="edit-panel"><h3>Modifier le produit</h3><form onSubmit={submit} className="form-grid"><label>Nom<input value={form.name} onChange={(event) => update('name', event.target.value)} required /></label><label>Catégorie<input value={form.category} onChange={(event) => update('category', event.target.value)} /></label><label>Unité<input value={form.unit} onChange={(event) => update('unit', event.target.value)} required /></label><label>Prix d’achat<input type="number" min="0" step="0.01" value={form.purchase_price} onChange={(event) => update('purchase_price', event.target.value)} required /></label><label>Prix de vente<input type="number" min="0" step="0.01" value={form.sale_price} onChange={(event) => update('sale_price', event.target.value)} required /></label><label>Seuil d’alerte<input type="number" min="0" step="0.001" value={form.low_stock_threshold} onChange={(event) => update('low_stock_threshold', event.target.value)} required /></label><div className="edit-actions"><button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button><button type="button" className="button-secondary" onClick={onCancel}>Annuler</button></div></form>{error && <div className="notice error">{error}</div>}</div>
+}
+
 function StockEntryForm({ businessId, products, onSaved }: { businessId: string; products: Product[]; onSaved: (productId: string, quantity: number, unitCost: number | null) => void }) {
   const [productId, setProductId] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -162,6 +183,7 @@ function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () 
 function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [business, setBusiness] = useState<Business | null>(null)
   const [products, setProducts] = useState<Product[]>([])
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [metrics, setMetrics] = useState({ revenue: 0, expenses: 0, margin: 0, salesCount: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -179,6 +201,13 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     const cost = (salesData ?? []).reduce((sum, sale) => sum + Number(sale.total_cost), 0)
     const expenses = (expensesData ?? []).reduce((sum, expense) => sum + Number(expense.amount), 0)
     setMetrics({ revenue, expenses, margin: revenue - cost, salesCount: salesData?.length ?? 0 })
+  }
+
+  async function deactivateProduct(product: Product) {
+    if (!supabase || !window.confirm(`Désactiver « ${product.name} » ? Le produit sera retiré du catalogue, sans supprimer son historique.`)) return
+    const { error: updateError } = await supabase.from('products').update({ is_active: false }).eq('id', product.id)
+    if (updateError) { setError(`Impossible de désactiver le produit : ${updateError.message}`); return }
+    setProducts((current) => current.filter((item) => item.id !== product.id))
   }
 
   useEffect(() => {
@@ -210,7 +239,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
         <div className="metrics-grid"><article className="metric-card"><span>Chiffre d’affaires</span><strong>{metrics.revenue.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Dépenses</span><strong>{metrics.expenses.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Marge brute</span><strong>{metrics.margin.toLocaleString('fr-FR')} {business.currency}</strong><small>Avant dépenses opérationnelles</small></article><article className="metric-card"><span>Ventes</span><strong>{metrics.salesCount}</strong><small>Transaction{metrics.salesCount > 1 ? 's' : ''} aujourd’hui</small></article></div>
         <ProductForm businessId={business.id} onCreated={(product) => setProducts((current) => [...current, product].sort((a, b) => a.name.localeCompare(b.name)))} />
         <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(productId, quantity) => { setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity - quantity } : product)); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
-        <section className="product-list"><h2>Catalogue</h2>{products.length === 0 ? <p className="empty-copy">Aucun produit enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Produit</th><th>Unité</th><th>Prix de vente</th><th>Stock</th><th>État</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.category ?? 'Sans catégorie'}</small></td><td>{product.unit}</td><td>{product.sale_price.toLocaleString('fr-FR')} {business.currency}</td><td>{product.quantity}</td><td><span className={product.quantity <= product.low_stock_threshold ? 'stock-low' : 'stock-ok'}>{product.quantity <= product.low_stock_threshold ? 'Stock faible' : 'Disponible'}</span></td></tr>)}</tbody></table></div>}</section>
+        {editingProduct && <ProductEditForm product={editingProduct} onSaved={(updated) => { setProducts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditingProduct(null) }} onCancel={() => setEditingProduct(null)} />}
+        <section className="product-list"><h2>Catalogue</h2>{products.length === 0 ? <p className="empty-copy">Aucun produit enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Produit</th><th>Unité</th><th>Prix de vente</th><th>Stock</th><th>État</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.category ?? 'Sans catégorie'}</small></td><td>{product.unit}</td><td>{product.sale_price.toLocaleString('fr-FR')} {business.currency}</td><td>{product.quantity}</td><td><span className={product.quantity <= product.low_stock_threshold ? 'stock-low' : 'stock-ok'}>{product.quantity <= product.low_stock_threshold ? 'Stock faible' : 'Disponible'}</span></td><td><div className="row-actions"><button className="button-secondary" onClick={() => setEditingProduct(product)}>Modifier</button><button className="button-danger" onClick={() => void deactivateProduct(product)}>Désactiver</button></div></td></tr>)}</tbody></table></div>}</section>
       </>}
     </section>
   </main>
