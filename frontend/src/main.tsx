@@ -137,11 +137,49 @@ function SaleForm({ businessId, products, onSaved }: { businessId: string; produ
   return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une vente</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} — stock : {product.quantity}</option>)}</select></label><label>Quantité vendue<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Valider la vente'}</button></form>
 }
 
+function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () => void }) {
+  const [category, setCategory] = useState('transport')
+  const [amount, setAmount] = useState('')
+  const [description, setDescription] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError('')
+    if (!supabase) return
+    const parsedAmount = Number(amount)
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) { setError('Le montant doit être supérieur à zéro.'); return }
+    setSaving(true)
+    const { error: insertError } = await supabase.from('expenses').insert({ business_id: businessId, category, amount: parsedAmount, description: description.trim() || null, created_by: (await supabase.auth.getUser()).data.user?.id })
+    setSaving(false)
+    if (insertError) { setError(insertError.message); return }
+    setAmount(''); setDescription(''); onSaved()
+  }
+
+  return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une dépense</h3><div className="form-grid compact-grid"><label>Catégorie<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="transport">Transport</option><option value="rent">Loyer</option><option value="electricity">Électricité</option><option value="labor">Main-d’œuvre</option><option value="other">Autre</option></select></label><label>Montant (XAF)<input type="number" min="1" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter la dépense'}</button></form>
+}
+
 function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [business, setBusiness] = useState<Business | null>(null)
   const [products, setProducts] = useState<Product[]>([])
+  const [metrics, setMetrics] = useState({ revenue: 0, expenses: 0, margin: 0, salesCount: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
+  async function loadMetrics(businessId: string) {
+    if (!supabase) return
+    const start = new Date(); start.setHours(0, 0, 0, 0)
+    const end = new Date(start); end.setDate(end.getDate() + 1)
+    const [{ data: salesData, error: salesError }, { data: expensesData, error: expensesError }] = await Promise.all([
+      supabase.from('sales').select('total_amount, total_cost').eq('business_id', businessId).gte('sold_at', start.toISOString()).lt('sold_at', end.toISOString()),
+      supabase.from('expenses').select('amount').eq('business_id', businessId).gte('occurred_at', start.toISOString()).lt('occurred_at', end.toISOString()),
+    ])
+    if (salesError || expensesError) { setError('Impossible de charger les indicateurs du jour.'); return }
+    const revenue = (salesData ?? []).reduce((sum, sale) => sum + Number(sale.total_amount), 0)
+    const cost = (salesData ?? []).reduce((sum, sale) => sum + Number(sale.total_cost), 0)
+    const expenses = (expensesData ?? []).reduce((sum, expense) => sum + Number(expense.amount), 0)
+    setMetrics({ revenue, expenses, margin: revenue - cost, salesCount: salesData?.length ?? 0 })
+  }
 
   useEffect(() => {
     async function load() {
@@ -152,6 +190,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       if (businessError) { setError(`Impossible de charger votre commerce : ${businessError.message}`); setLoading(false); return }
       setBusiness(businessData)
       if (businessData) {
+        void loadMetrics(businessData.id)
         const { data: productData, error: productsError } = await supabase.from('products').select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').eq('business_id', businessData.id).eq('is_active', true).order('name')
         if (productsError) setError('Impossible de charger les produits.')
         else setProducts(productData ?? [])
@@ -167,9 +206,10 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     <section className="dashboard-content">
       {error && <div className="notice error">{error}</div>}
       {!business ? <BusinessSetup user={user} onCreated={setBusiness} /> : <>
-        <div className="page-heading"><div><h1>Produits et stock</h1><p>Gérez votre catalogue en {business.currency}.</p></div><span className="count-badge">{products.length} produit{products.length > 1 ? 's' : ''}</span></div>
+        <div className="page-heading"><div><h1>Tableau de bord</h1><p>Votre activité du jour, en {business.currency}.</p></div><span className="count-badge">{products.length} produit{products.length > 1 ? 's' : ''}</span></div>
+        <div className="metrics-grid"><article className="metric-card"><span>Chiffre d’affaires</span><strong>{metrics.revenue.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Dépenses</span><strong>{metrics.expenses.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Marge brute</span><strong>{metrics.margin.toLocaleString('fr-FR')} {business.currency}</strong><small>Avant dépenses opérationnelles</small></article><article className="metric-card"><span>Ventes</span><strong>{metrics.salesCount}</strong><small>Transaction{metrics.salesCount > 1 ? 's' : ''} aujourd’hui</small></article></div>
         <ProductForm businessId={business.id} onCreated={(product) => setProducts((current) => [...current, product].sort((a, b) => a.name.localeCompare(b.name)))} />
-        <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(productId, quantity) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity - quantity } : product))} /></div>
+        <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(productId, quantity) => { setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity - quantity } : product)); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
         <section className="product-list"><h2>Catalogue</h2>{products.length === 0 ? <p className="empty-copy">Aucun produit enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Produit</th><th>Unité</th><th>Prix de vente</th><th>Stock</th><th>État</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.category ?? 'Sans catégorie'}</small></td><td>{product.unit}</td><td>{product.sale_price.toLocaleString('fr-FR')} {business.currency}</td><td>{product.quantity}</td><td><span className={product.quantity <= product.low_stock_threshold ? 'stock-low' : 'stock-ok'}>{product.quantity <= product.low_stock_threshold ? 'Stock faible' : 'Disponible'}</span></td></tr>)}</tbody></table></div>}</section>
       </>}
     </section>
