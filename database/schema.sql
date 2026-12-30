@@ -179,3 +179,6 @@ grant select, insert, update on public.expenses to authenticated;
 grant select, insert, update on public.stock_movements to authenticated;
 grant select, insert, update on public.ai_interactions to authenticated;
 
+-- Les fonctions add_stock et record_sale sont également présentes dans
+-- database/patch_stock_sales.sql pour les projets ayant déjà exécuté ce schéma.
+

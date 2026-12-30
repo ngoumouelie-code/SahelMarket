@@ -8,7 +8,7 @@ h1 { font-size: clamp(2rem, 6vw, 4rem); line-height: 1.03; margin: 1rem 0; }
 p { color: #55716a; font-size: 1.08rem; line-height: 1.7; }
 .form-stack { display: grid; gap: 1rem; margin-top: 1.75rem; }
 label { display: grid; gap: .45rem; color: #17332f; font-weight: 600; }
-input { width: 100%; border: 1px solid #c9dbd3; border-radius: 10px; padding: .85rem 1rem; font: inherit; }
+input, select { width: 100%; border: 1px solid #c9dbd3; border-radius: 10px; padding: .85rem 1rem; font: inherit; background: white; }
 button { border: 0; border-radius: 10px; padding: .85rem 1.1rem; background: #0f766e; color: white; font: inherit; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 .notice { border-radius: 10px; padding: .8rem 1rem; font-size: .9rem; line-height: 1.4; }
@@ -33,6 +33,10 @@ button:disabled { opacity: .6; cursor: wait; }
 .inline-form input { flex: 1; }
 .product-form, .product-list { margin-top: 1.5rem; padding: 1.5rem; background: white; border: 1px solid #d9e6df; border-radius: 16px; }
 .product-form h3, .product-list h2 { margin-top: 0; }
+.operations-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; }
+.compact-form { margin-top: 1.5rem; padding: 1.5rem; background: white; border: 1px solid #d9e6df; border-radius: 16px; }
+.compact-form h3 { margin-top: 0; }
+.compact-grid { grid-template-columns: repeat(2, 1fr); }
 .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1rem; }
 .count-badge { color: #0f766e; background: #e7f5ef; border-radius: 999px; padding: .65rem .9rem; font-weight: 700; }
 .table-wrap { overflow-x: auto; }
@@ -45,6 +49,7 @@ td small { display: block; color: #55716a; margin-top: .25rem; }
 .stock-ok { color: #0f766e; background: #e7f5ef; }
 .empty-copy { color: #55716a; }
 @media (max-width: 760px) { .topbar, .page-heading { align-items: flex-start; flex-direction: column; } .user-actions { flex-wrap: wrap; } .metrics-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 900px) { .form-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 900px) { .form-grid, .operations-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .operations-grid { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { .metrics-grid, .form-grid { grid-template-columns: 1fr; } .inline-form { flex-direction: column; } }
 
