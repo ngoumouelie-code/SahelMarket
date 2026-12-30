@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.vite/
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+.venv/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.coverage
+coverage/
+supabase/.temp/
+
