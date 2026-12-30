@@ -24,6 +24,8 @@ L'API expose `GET http://localhost:8000/health`.
 
 Appliquer `database/schema.sql` dans un projet Supabase. Configurer les variables de `.env.example` dans un fichier `.env` local sans committer de secret.
 
+Si le schéma avait déjà été exécuté avant l'ajout des droits SQL, exécuter une seule fois `database/patch_permissions.sql` dans le SQL Editor de Supabase.
+
 ## Authentification
 
 Copier `.env.example` vers `.env` à la racine du projet, puis renseigner `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` depuis les réglages API de Supabase. Le frontend utilise uniquement la clé `anon` publique ; la clé `service_role` ne doit jamais être ajoutée au frontend.

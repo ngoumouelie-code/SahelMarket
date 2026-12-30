@@ -167,3 +167,15 @@ create policy stock_movements_owner on public.stock_movements for all using (pub
 drop policy if exists ai_interactions_owner on public.ai_interactions;
 create policy ai_interactions_owner on public.ai_interactions for all using (profile_id = auth.uid()) with check (profile_id = auth.uid());
 
+-- Droits SQL de base pour les utilisateurs authentifiés.
+-- Les politiques RLS ci-dessus restent la protection d'isolation principale.
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update on public.businesses to authenticated;
+grant select, insert, update on public.products to authenticated;
+grant select, insert, update on public.sales to authenticated;
+grant select, insert, update on public.sale_items to authenticated;
+grant select, insert, update on public.expenses to authenticated;
+grant select, insert, update on public.stock_movements to authenticated;
+grant select, insert, update on public.ai_interactions to authenticated;
+
