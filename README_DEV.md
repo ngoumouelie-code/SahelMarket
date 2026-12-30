@@ -30,6 +30,8 @@ L'API utilise `DATABASE_URL` et `SUPABASE_JWT_SECRET` dans le `.env` racine. Ell
 - `POST /api/v1/operations/stock`
 - `POST /api/v1/operations/sales`
 - `POST /api/v1/operations/expenses`
+- `GET /api/v1/reports/dashboard`
+- `GET /api/v1/reports/history`
 
 Les routes protégées attendent le jeton Supabase dans `Authorization: Bearer <access_token>`.
 

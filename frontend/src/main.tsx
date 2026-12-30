@@ -17,7 +17,7 @@ type Product = {
   low_stock_threshold: number
 }
 type HistoryPeriod = 'today' | 'week' | 'month' | 'custom'
-type HistoryData = { sales: Array<{ id: string; total_amount: number; total_cost: number; sold_at: string }>; expenses: Array<{ id: string; category: string; amount: number; description: string | null; occurred_at: string }>; movements: Array<{ id: string; movement_type: string; quantity_delta: number; unit_cost: number | null; created_at: string; product?: Array<{ name: string }> | null }> }
+type HistoryData = { sales: Array<{ id: string; total_amount: number; total_cost: number; sold_at: string }>; expenses: Array<{ id: string; category: string; amount: number; description: string | null; occurred_at: string }>; movements: Array<{ id: string; movement_type: string; quantity_delta: number; unit_cost: number | null; created_at: string; product_name: string }> }
 
 function LoginPage({ onLoggedIn }: { onLoggedIn: (user: User) => void }) {
   const [email, setEmail] = useState('')
@@ -217,21 +217,18 @@ function HistoryPanel({ businessId, currency }: { businessId: string; currency: 
       if (!range) return
       setLoading(true); setError('')
       const start = range.start.toISOString(); const end = range.end.toISOString()
-      const [{ data: sales, error: salesError }, { data: expenses, error: expensesError }, { data: movements, error: movementsError }] = await Promise.all([
-        supabase.from('sales').select('id, total_amount, total_cost, sold_at').eq('business_id', businessId).gte('sold_at', start).lt('sold_at', end).order('sold_at', { ascending: false }),
-        supabase.from('expenses').select('id, category, amount, description, occurred_at').eq('business_id', businessId).gte('occurred_at', start).lt('occurred_at', end).order('occurred_at', { ascending: false }),
-        supabase.from('stock_movements').select('id, movement_type, quantity_delta, unit_cost, created_at, product:products(name)').eq('business_id', businessId).gte('created_at', start).lt('created_at', end).order('created_at', { ascending: false }),
-      ])
+      try {
+        const result = await apiFetch<HistoryData>(`/api/v1/reports/history?business_id=${businessId}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+        setData(result)
+      } catch (apiError) { setError(`Impossible de charger l’historique : ${(apiError as Error).message}`) }
       setLoading(false)
-      if (salesError || expensesError || movementsError) { setError('Impossible de charger l’historique.'); return }
-      setData({ sales: sales ?? [], expenses: expenses ?? [], movements: (movements ?? []) as HistoryData['movements'] })
     }
     void load()
   }, [businessId, period, customStart, customEnd])
 
   const categoryLabels: Record<string, string> = { transport: 'Transport', rent: 'Loyer', electricity: 'Électricité', labor: 'Main-d’œuvre', other: 'Autre' }
   const movementLabels: Record<string, string> = { purchase: 'Entrée', sale: 'Vente', adjustment: 'Correction', loss: 'Perte', return: 'Retour' }
-  return <section className="history-panel"><div className="history-heading"><div><h2>Historique</h2><p>Consultez les opérations de votre commerce.</p></div><div className="period-controls"><select value={period} onChange={(event) => setPeriod(event.target.value as HistoryPeriod)}><option value="today">Aujourd’hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="custom">Période personnalisée</option></select>{period === 'custom' && <><input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} /><input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} /></>}</div></div>{error && <div className="notice error">{error}</div>}{loading ? <p className="empty-copy">Chargement…</p> : <div className="history-grid"><div><h3>Ventes ({data.sales.length})</h3>{data.sales.length === 0 ? <p className="empty-copy">Aucune vente.</p> : <div className="history-list">{data.sales.map((sale) => <div className="history-row" key={sale.id}><span>{new Date(sale.sold_at).toLocaleString('fr-FR')}</span><strong>{Number(sale.total_amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Dépenses ({data.expenses.length})</h3>{data.expenses.length === 0 ? <p className="empty-copy">Aucune dépense.</p> : <div className="history-list">{data.expenses.map((expense) => <div className="history-row" key={expense.id}><span>{categoryLabels[expense.category] ?? expense.category}<small>{expense.description ?? ''}</small></span><strong>{Number(expense.amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Mouvements de stock ({data.movements.length})</h3>{data.movements.length === 0 ? <p className="empty-copy">Aucun mouvement.</p> : <div className="history-list">{data.movements.map((movement) => <div className="history-row" key={movement.id}><span>{movement.product?.[0]?.name ?? 'Produit'}<small>{movementLabels[movement.movement_type] ?? movement.movement_type}</small></span><strong className={Number(movement.quantity_delta) < 0 ? 'stock-low' : 'stock-ok'}>{Number(movement.quantity_delta) > 0 ? '+' : ''}{movement.quantity_delta}</strong></div>)}</div>}</div></div>}</section>
+  return <section className="history-panel"><div className="history-heading"><div><h2>Historique</h2><p>Consultez les opérations de votre commerce.</p></div><div className="period-controls"><select value={period} onChange={(event) => setPeriod(event.target.value as HistoryPeriod)}><option value="today">Aujourd’hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="custom">Période personnalisée</option></select>{period === 'custom' && <><input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} /><input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} /></>}</div></div>{error && <div className="notice error">{error}</div>}{loading ? <p className="empty-copy">Chargement…</p> : <div className="history-grid"><div><h3>Ventes ({data.sales.length})</h3>{data.sales.length === 0 ? <p className="empty-copy">Aucune vente.</p> : <div className="history-list">{data.sales.map((sale) => <div className="history-row" key={sale.id}><span>{new Date(sale.sold_at).toLocaleString('fr-FR')}</span><strong>{Number(sale.total_amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Dépenses ({data.expenses.length})</h3>{data.expenses.length === 0 ? <p className="empty-copy">Aucune dépense.</p> : <div className="history-list">{data.expenses.map((expense) => <div className="history-row" key={expense.id}><span>{categoryLabels[expense.category] ?? expense.category}<small>{expense.description ?? ''}</small></span><strong>{Number(expense.amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Mouvements de stock ({data.movements.length})</h3>{data.movements.length === 0 ? <p className="empty-copy">Aucun mouvement.</p> : <div className="history-list">{data.movements.map((movement) => <div className="history-row" key={movement.id}><span>{movement.product_name ?? 'Produit'}<small>{movementLabels[movement.movement_type] ?? movement.movement_type}</small></span><strong className={Number(movement.quantity_delta) < 0 ? 'stock-low' : 'stock-ok'}>{Number(movement.quantity_delta) > 0 ? '+' : ''}{movement.quantity_delta}</strong></div>)}</div>}</div></div>}</section>
 }
 
 function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
@@ -246,15 +243,10 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     if (!supabase) return
     const start = new Date(); start.setHours(0, 0, 0, 0)
     const end = new Date(start); end.setDate(end.getDate() + 1)
-    const [{ data: salesData, error: salesError }, { data: expensesData, error: expensesError }] = await Promise.all([
-      supabase.from('sales').select('total_amount, total_cost').eq('business_id', businessId).gte('sold_at', start.toISOString()).lt('sold_at', end.toISOString()),
-      supabase.from('expenses').select('amount').eq('business_id', businessId).gte('occurred_at', start.toISOString()).lt('occurred_at', end.toISOString()),
-    ])
-    if (salesError || expensesError) { setError('Impossible de charger les indicateurs du jour.'); return }
-    const revenue = (salesData ?? []).reduce((sum, sale) => sum + Number(sale.total_amount), 0)
-    const cost = (salesData ?? []).reduce((sum, sale) => sum + Number(sale.total_cost), 0)
-    const expenses = (expensesData ?? []).reduce((sum, expense) => sum + Number(expense.amount), 0)
-    setMetrics({ revenue, expenses, margin: revenue - cost, salesCount: salesData?.length ?? 0 })
+    try {
+      const result = await apiFetch<{ revenue: number; expenses: number; margin: number; sales_count: number }>(`/api/v1/reports/dashboard?business_id=${businessId}&start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)
+      setMetrics({ revenue: Number(result.revenue), expenses: Number(result.expenses), margin: Number(result.margin), salesCount: result.sales_count })
+    } catch (apiError) { setError(`Impossible de charger les indicateurs : ${(apiError as Error).message}`) }
   }
 
   async function deactivateProduct(product: Product) {
@@ -266,8 +258,6 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   useEffect(() => {
     async function load() {
       if (!supabase) return
-      const { error: profileError } = await supabase.from('profiles').upsert({ id: user.id, full_name: user.user_metadata.full_name ?? null, phone: user.user_metadata.phone ?? null }, { onConflict: 'id' })
-      if (profileError) { setError(`Impossible d’initialiser votre profil : ${profileError.message}`); setLoading(false); return }
       let businessData: Business | null = null
       try { const businesses = await apiFetch<Business[]>('/api/v1/businesses'); businessData = businesses[0] ?? null }
       catch (apiError) { setError(`Impossible de charger votre commerce : ${(apiError as Error).message}`); setLoading(false); return }
