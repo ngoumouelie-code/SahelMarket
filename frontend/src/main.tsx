@@ -15,6 +15,8 @@ type Product = {
   quantity: number
   low_stock_threshold: number
 }
+type HistoryPeriod = 'today' | 'week' | 'month' | 'custom'
+type HistoryData = { sales: Array<{ id: string; total_amount: number; total_cost: number; sold_at: string }>; expenses: Array<{ id: string; category: string; amount: number; description: string | null; occurred_at: string }>; movements: Array<{ id: string; movement_type: string; quantity_delta: number; unit_cost: number | null; created_at: string; product?: Array<{ name: string }> | null }> }
 
 function LoginPage({ onLoggedIn }: { onLoggedIn: (user: User) => void }) {
   const [email, setEmail] = useState('')
@@ -180,6 +182,51 @@ function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () 
   return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une dépense</h3><div className="form-grid compact-grid"><label>Catégorie<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="transport">Transport</option><option value="rent">Loyer</option><option value="electricity">Électricité</option><option value="labor">Main-d’œuvre</option><option value="other">Autre</option></select></label><label>Montant (XAF)<input type="number" min="1" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter la dépense'}</button></form>
 }
 
+function HistoryPanel({ businessId, currency }: { businessId: string; currency: string }) {
+  const [period, setPeriod] = useState<HistoryPeriod>('today')
+  const [customStart, setCustomStart] = useState('')
+  const [customEnd, setCustomEnd] = useState('')
+  const [data, setData] = useState<HistoryData>({ sales: [], expenses: [], movements: [] })
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  function getRange(): { start: Date; end: Date } | null {
+    const now = new Date(); const start = new Date(now); const end = new Date(now)
+    if (period === 'today') { start.setHours(0, 0, 0, 0); end.setHours(24, 0, 0, 0) }
+    if (period === 'week') { start.setHours(0, 0, 0, 0); const day = start.getDay() || 7; start.setDate(start.getDate() - day + 1); end.setTime(start.getTime()); end.setDate(end.getDate() + 7) }
+    if (period === 'month') { start.setHours(0, 0, 0, 0); start.setDate(1); end.setTime(start.getTime()); end.setMonth(end.getMonth() + 1) }
+    if (period === 'custom') {
+      if (!customStart || !customEnd) return null
+      const customStartDate = new Date(`${customStart}T00:00:00`); const customEndDate = new Date(`${customEnd}T00:00:00`); customEndDate.setDate(customEndDate.getDate() + 1)
+      return { start: customStartDate, end: customEndDate }
+    }
+    return { start, end }
+  }
+
+  useEffect(() => {
+    async function load() {
+      if (!supabase) return
+      const range = getRange()
+      if (!range) return
+      setLoading(true); setError('')
+      const start = range.start.toISOString(); const end = range.end.toISOString()
+      const [{ data: sales, error: salesError }, { data: expenses, error: expensesError }, { data: movements, error: movementsError }] = await Promise.all([
+        supabase.from('sales').select('id, total_amount, total_cost, sold_at').eq('business_id', businessId).gte('sold_at', start).lt('sold_at', end).order('sold_at', { ascending: false }),
+        supabase.from('expenses').select('id, category, amount, description, occurred_at').eq('business_id', businessId).gte('occurred_at', start).lt('occurred_at', end).order('occurred_at', { ascending: false }),
+        supabase.from('stock_movements').select('id, movement_type, quantity_delta, unit_cost, created_at, product:products(name)').eq('business_id', businessId).gte('created_at', start).lt('created_at', end).order('created_at', { ascending: false }),
+      ])
+      setLoading(false)
+      if (salesError || expensesError || movementsError) { setError('Impossible de charger l’historique.'); return }
+      setData({ sales: sales ?? [], expenses: expenses ?? [], movements: (movements ?? []) as HistoryData['movements'] })
+    }
+    void load()
+  }, [businessId, period, customStart, customEnd])
+
+  const categoryLabels: Record<string, string> = { transport: 'Transport', rent: 'Loyer', electricity: 'Électricité', labor: 'Main-d’œuvre', other: 'Autre' }
+  const movementLabels: Record<string, string> = { purchase: 'Entrée', sale: 'Vente', adjustment: 'Correction', loss: 'Perte', return: 'Retour' }
+  return <section className="history-panel"><div className="history-heading"><div><h2>Historique</h2><p>Consultez les opérations de votre commerce.</p></div><div className="period-controls"><select value={period} onChange={(event) => setPeriod(event.target.value as HistoryPeriod)}><option value="today">Aujourd’hui</option><option value="week">Cette semaine</option><option value="month">Ce mois</option><option value="custom">Période personnalisée</option></select>{period === 'custom' && <><input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} /><input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} /></>}</div></div>{error && <div className="notice error">{error}</div>}{loading ? <p className="empty-copy">Chargement…</p> : <div className="history-grid"><div><h3>Ventes ({data.sales.length})</h3>{data.sales.length === 0 ? <p className="empty-copy">Aucune vente.</p> : <div className="history-list">{data.sales.map((sale) => <div className="history-row" key={sale.id}><span>{new Date(sale.sold_at).toLocaleString('fr-FR')}</span><strong>{Number(sale.total_amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Dépenses ({data.expenses.length})</h3>{data.expenses.length === 0 ? <p className="empty-copy">Aucune dépense.</p> : <div className="history-list">{data.expenses.map((expense) => <div className="history-row" key={expense.id}><span>{categoryLabels[expense.category] ?? expense.category}<small>{expense.description ?? ''}</small></span><strong>{Number(expense.amount).toLocaleString('fr-FR')} {currency}</strong></div>)}</div>}</div><div><h3>Mouvements de stock ({data.movements.length})</h3>{data.movements.length === 0 ? <p className="empty-copy">Aucun mouvement.</p> : <div className="history-list">{data.movements.map((movement) => <div className="history-row" key={movement.id}><span>{movement.product?.[0]?.name ?? 'Produit'}<small>{movementLabels[movement.movement_type] ?? movement.movement_type}</small></span><strong className={Number(movement.quantity_delta) < 0 ? 'stock-low' : 'stock-ok'}>{Number(movement.quantity_delta) > 0 ? '+' : ''}{movement.quantity_delta}</strong></div>)}</div>}</div></div>}</section>
+}
+
 function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [business, setBusiness] = useState<Business | null>(null)
   const [products, setProducts] = useState<Product[]>([])
@@ -241,6 +288,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
         <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(productId, quantity) => { setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity - quantity } : product)); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
         {editingProduct && <ProductEditForm product={editingProduct} onSaved={(updated) => { setProducts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditingProduct(null) }} onCancel={() => setEditingProduct(null)} />}
         <section className="product-list"><h2>Catalogue</h2>{products.length === 0 ? <p className="empty-copy">Aucun produit enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Produit</th><th>Unité</th><th>Prix de vente</th><th>Stock</th><th>État</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.category ?? 'Sans catégorie'}</small></td><td>{product.unit}</td><td>{product.sale_price.toLocaleString('fr-FR')} {business.currency}</td><td>{product.quantity}</td><td><span className={product.quantity <= product.low_stock_threshold ? 'stock-low' : 'stock-ok'}>{product.quantity <= product.low_stock_threshold ? 'Stock faible' : 'Disponible'}</span></td><td><div className="row-actions"><button className="button-secondary" onClick={() => setEditingProduct(product)}>Modifier</button><button className="button-danger" onClick={() => void deactivateProduct(product)}>Désactiver</button></div></td></tr>)}</tbody></table></div>}</section>
+        <HistoryPanel businessId={business.id} currency={business.currency} />
       </>}
     </section>
   </main>
