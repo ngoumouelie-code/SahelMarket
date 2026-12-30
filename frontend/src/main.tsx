@@ -2,6 +2,7 @@ import { FormEvent, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { User } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { apiFetch } from './lib/api'
 import './styles.css'
 
 type Business = { id: string; name: string; currency: string }
@@ -56,10 +57,11 @@ function BusinessSetup({ user, onCreated }: { user: User; onCreated: (business: 
     event.preventDefault()
     if (!supabase) return
     setSaving(true); setError('')
-    const { data, error: insertError } = await supabase.from('businesses').insert({ owner_id: user.id, name: name.trim() }).select('id, name, currency').single()
+    try {
+      const data = await apiFetch<Business>('/api/v1/businesses', { method: 'POST', body: JSON.stringify({ name: name.trim() }) })
+      onCreated(data)
+    } catch (apiError) { setError(`Impossible de créer le commerce : ${(apiError as Error).message}`) }
     setSaving(false)
-    if (insertError) { setError(`Impossible de créer le commerce : ${insertError.message}`); return }
-    onCreated(data)
   }
 
   return <section className="empty-panel setup-panel"><span className="eyebrow">Première configuration</span><h2>Créez votre commerce</h2><p>Cette information sera associée à vos produits, ventes et dépenses.</p><form onSubmit={createBusiness} className="inline-form"><input aria-label="Nom du commerce" placeholder="Nom du commerce" value={name} onChange={(event) => setName(event.target.value)} required /><button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Créer le commerce'}</button></form>{error && <div className="notice error">{error}</div>}</section>
@@ -78,10 +80,11 @@ function ProductForm({ businessId, onCreated }: { businessId: string; onCreated:
     setSaving(true); setError('')
     const payload = { business_id: businessId, name: form.name.trim(), category: form.category.trim() || null, unit: form.unit.trim() || 'unité', purchase_price: Number(form.purchase_price), sale_price: Number(form.sale_price), quantity: Number(form.quantity), low_stock_threshold: Number(form.low_stock_threshold) }
     if ([payload.purchase_price, payload.sale_price, payload.quantity, payload.low_stock_threshold].some((value) => !Number.isFinite(value) || value < 0)) { setSaving(false); setError('Les montants et quantités doivent être des nombres positifs.'); return }
-    const { data, error: insertError } = await supabase.from('products').insert(payload).select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').single()
+    try {
+      const data = await apiFetch<Product>('/api/v1/products', { method: 'POST', body: JSON.stringify(payload) })
+      setForm(empty); onCreated(data)
+    } catch (apiError) { setError(`Impossible d’ajouter le produit : ${(apiError as Error).message}`) }
     setSaving(false)
-    if (insertError) { setError('Impossible d’ajouter le produit. Vérifiez les champs et les permissions.'); return }
-    setForm(empty); onCreated(data)
   }
 
   return <form onSubmit={createProduct} className="product-form"><h3>Ajouter un produit</h3><div className="form-grid">
@@ -107,10 +110,11 @@ function ProductEditForm({ product, onSaved, onCancel }: { product: Product; onS
     const purchasePrice = Number(form.purchase_price); const salePrice = Number(form.sale_price); const threshold = Number(form.low_stock_threshold)
     if (!form.name.trim() || !form.unit.trim() || [purchasePrice, salePrice, threshold].some((value) => !Number.isFinite(value) || value < 0)) { setError('Vérifiez le nom, l’unité et les montants.'); return }
     setSaving(true)
-    const { data, error: updateError } = await supabase.from('products').update({ name: form.name.trim(), category: form.category.trim() || null, unit: form.unit.trim(), purchase_price: purchasePrice, sale_price: salePrice, low_stock_threshold: threshold }).eq('id', product.id).select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').single()
+    try {
+      const data = await apiFetch<Product>(`/api/v1/products/${product.id}`, { method: 'PATCH', body: JSON.stringify({ name: form.name.trim(), category: form.category.trim() || null, unit: form.unit.trim(), purchase_price: purchasePrice, sale_price: salePrice, low_stock_threshold: threshold }) })
+      onSaved(data)
+    } catch (apiError) { setError((apiError as Error).message) }
     setSaving(false)
-    if (updateError) { setError(updateError.message); return }
-    onSaved(data)
   }
 
   return <div className="edit-panel"><h3>Modifier le produit</h3><form onSubmit={submit} className="form-grid"><label>Nom<input value={form.name} onChange={(event) => update('name', event.target.value)} required /></label><label>Catégorie<input value={form.category} onChange={(event) => update('category', event.target.value)} /></label><label>Unité<input value={form.unit} onChange={(event) => update('unit', event.target.value)} required /></label><label>Prix d’achat<input type="number" min="0" step="0.01" value={form.purchase_price} onChange={(event) => update('purchase_price', event.target.value)} required /></label><label>Prix de vente<input type="number" min="0" step="0.01" value={form.sale_price} onChange={(event) => update('sale_price', event.target.value)} required /></label><label>Seuil d’alerte<input type="number" min="0" step="0.001" value={form.low_stock_threshold} onChange={(event) => update('low_stock_threshold', event.target.value)} required /></label><div className="edit-actions"><button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button><button type="button" className="button-secondary" onClick={onCancel}>Annuler</button></div></form>{error && <div className="notice error">{error}</div>}</div>
@@ -130,10 +134,11 @@ function StockEntryForm({ businessId, products, onSaved }: { businessId: string;
     const parsedQuantity = Number(quantity); const parsedCost = unitCost ? Number(unitCost) : null
     if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0 || (parsedCost !== null && (!Number.isFinite(parsedCost) || parsedCost < 0))) { setError('La quantité et le coût doivent être valides.'); return }
     setSaving(true)
-    const { error: rpcError } = await supabase.rpc('add_stock', { p_business_id: businessId, p_product_id: productId, p_quantity: parsedQuantity, p_unit_cost: parsedCost, p_note: note.trim() || null })
+    try {
+      await apiFetch('/api/v1/operations/stock', { method: 'POST', body: JSON.stringify({ business_id: businessId, product_id: productId, quantity: parsedQuantity, unit_cost: parsedCost, note: note.trim() || null }) })
+      onSaved(productId, parsedQuantity, parsedCost); setQuantity(''); setUnitCost(''); setNote('')
+    } catch (apiError) { setError((apiError as Error).message) }
     setSaving(false)
-    if (rpcError) { setError(rpcError.message); return }
-    onSaved(productId, parsedQuantity, parsedCost); setQuantity(''); setUnitCost(''); setNote('')
   }
 
   return <form onSubmit={submit} className="compact-form"><h3>Entrée de stock</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label><label>Quantité<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label><label>Coût unitaire (optionnel)<input type="number" min="0" step="0.01" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} /></label><label>Note (optionnel)<input value={note} onChange={(event) => setNote(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter au stock'}</button></form>
@@ -151,10 +156,11 @@ function SaleForm({ businessId, products, onSaved }: { businessId: string; produ
     const parsedQuantity = Number(quantity)
     if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) { setError('La quantité doit être supérieure à zéro.'); return }
     setSaving(true)
-    const { error: rpcError } = await supabase.rpc('record_sale', { p_business_id: businessId, p_items: [{ product_id: productId, quantity: parsedQuantity }], p_sold_at: new Date().toISOString() })
+    try {
+      await apiFetch('/api/v1/operations/sales', { method: 'POST', body: JSON.stringify({ business_id: businessId, items: [{ product_id: productId, quantity: parsedQuantity }], sold_at: new Date().toISOString() }) })
+      onSaved(productId, parsedQuantity); setQuantity('')
+    } catch (apiError) { setError((apiError as Error).message) }
     setSaving(false)
-    if (rpcError) { setError(rpcError.message); return }
-    onSaved(productId, parsedQuantity); setQuantity('')
   }
 
   return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une vente</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} — stock : {product.quantity}</option>)}</select></label><label>Quantité vendue<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Valider la vente'}</button></form>
@@ -173,10 +179,11 @@ function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () 
     const parsedAmount = Number(amount)
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) { setError('Le montant doit être supérieur à zéro.'); return }
     setSaving(true)
-    const { error: insertError } = await supabase.from('expenses').insert({ business_id: businessId, category, amount: parsedAmount, description: description.trim() || null, created_by: (await supabase.auth.getUser()).data.user?.id })
+    try {
+      await apiFetch('/api/v1/operations/expenses', { method: 'POST', body: JSON.stringify({ business_id: businessId, category, amount: parsedAmount, description: description.trim() || null }) })
+      setAmount(''); setDescription(''); onSaved()
+    } catch (apiError) { setError((apiError as Error).message) }
     setSaving(false)
-    if (insertError) { setError(insertError.message); return }
-    setAmount(''); setDescription(''); onSaved()
   }
 
   return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une dépense</h3><div className="form-grid compact-grid"><label>Catégorie<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="transport">Transport</option><option value="rent">Loyer</option><option value="electricity">Électricité</option><option value="labor">Main-d’œuvre</option><option value="other">Autre</option></select></label><label>Montant (XAF)<input type="number" min="1" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter la dépense'}</button></form>
@@ -252,9 +259,8 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 
   async function deactivateProduct(product: Product) {
     if (!supabase || !window.confirm(`Désactiver « ${product.name} » ? Le produit sera retiré du catalogue, sans supprimer son historique.`)) return
-    const { error: updateError } = await supabase.from('products').update({ is_active: false }).eq('id', product.id)
-    if (updateError) { setError(`Impossible de désactiver le produit : ${updateError.message}`); return }
-    setProducts((current) => current.filter((item) => item.id !== product.id))
+    try { await apiFetch(`/api/v1/products/${product.id}/deactivate`, { method: 'POST' }); setProducts((current) => current.filter((item) => item.id !== product.id)) }
+    catch (apiError) { setError(`Impossible de désactiver le produit : ${(apiError as Error).message}`) }
   }
 
   useEffect(() => {
@@ -262,14 +268,14 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       if (!supabase) return
       const { error: profileError } = await supabase.from('profiles').upsert({ id: user.id, full_name: user.user_metadata.full_name ?? null, phone: user.user_metadata.phone ?? null }, { onConflict: 'id' })
       if (profileError) { setError(`Impossible d’initialiser votre profil : ${profileError.message}`); setLoading(false); return }
-      const { data: businessData, error: businessError } = await supabase.from('businesses').select('id, name, currency').eq('owner_id', user.id).limit(1).maybeSingle()
-      if (businessError) { setError(`Impossible de charger votre commerce : ${businessError.message}`); setLoading(false); return }
+      let businessData: Business | null = null
+      try { const businesses = await apiFetch<Business[]>('/api/v1/businesses'); businessData = businesses[0] ?? null }
+      catch (apiError) { setError(`Impossible de charger votre commerce : ${(apiError as Error).message}`); setLoading(false); return }
       setBusiness(businessData)
       if (businessData) {
         void loadMetrics(businessData.id)
-        const { data: productData, error: productsError } = await supabase.from('products').select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').eq('business_id', businessData.id).eq('is_active', true).order('name')
-        if (productsError) setError('Impossible de charger les produits.')
-        else setProducts(productData ?? [])
+        try { setProducts(await apiFetch<Product[]>(`/api/v1/products?business_id=${businessData.id}`)) }
+        catch (apiError) { setError(`Impossible de charger les produits : ${(apiError as Error).message}`) }
       }
       setLoading(false)
     }
