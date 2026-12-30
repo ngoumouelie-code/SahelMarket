@@ -22,7 +22,7 @@ L'API expose `GET http://localhost:8000/health`.
 
 ## API métier
 
-L'API utilise `DATABASE_URL` et `SUPABASE_JWT_SECRET` dans le `.env` racine. Elle expose notamment :
+L’API utilise `DATABASE_URL` et `SUPABASE_URL` dans le `.env` racine. `SUPABASE_JWT_SECRET` reste accepté comme compatibilité avec l’ancien secret JWT, mais les projets Supabase utilisant les clés `ECC (P-256)` sont vérifiés automatiquement via le JWKS public.
 
 - `GET/POST /api/v1/businesses`
 - `GET/POST /api/v1/products`
