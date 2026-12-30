@@ -56,7 +56,7 @@ function BusinessSetup({ user, onCreated }: { user: User; onCreated: (business: 
     setSaving(true); setError('')
     const { data, error: insertError } = await supabase.from('businesses').insert({ owner_id: user.id, name: name.trim() }).select('id, name, currency').single()
     setSaving(false)
-    if (insertError) { setError('Impossible de créer le commerce. Vérifiez que le script SQL a bien été exécuté.'); return }
+    if (insertError) { setError(`Impossible de créer le commerce : ${insertError.message}`); return }
     onCreated(data)
   }
 
@@ -102,8 +102,10 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   useEffect(() => {
     async function load() {
       if (!supabase) return
+      const { error: profileError } = await supabase.from('profiles').upsert({ id: user.id, full_name: user.user_metadata.full_name ?? null, phone: user.user_metadata.phone ?? null }, { onConflict: 'id' })
+      if (profileError) { setError(`Impossible d’initialiser votre profil : ${profileError.message}`); setLoading(false); return }
       const { data: businessData, error: businessError } = await supabase.from('businesses').select('id, name, currency').eq('owner_id', user.id).limit(1).maybeSingle()
-      if (businessError) { setError('Impossible de charger votre commerce.'); setLoading(false); return }
+      if (businessError) { setError(`Impossible de charger votre commerce : ${businessError.message}`); setLoading(false); return }
       setBusiness(businessData)
       if (businessData) {
         const { data: productData, error: productsError } = await supabase.from('products').select('id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold').eq('business_id', businessData.id).eq('is_active', true).order('name')
