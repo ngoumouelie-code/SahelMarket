@@ -20,6 +20,19 @@ uvicorn backend.app.main:app --reload --port 8000
 
 L'API expose `GET http://localhost:8000/health`.
 
+## API métier
+
+L'API utilise `DATABASE_URL` et `SUPABASE_JWT_SECRET` dans le `.env` racine. Elle expose notamment :
+
+- `GET/POST /api/v1/businesses`
+- `GET/POST /api/v1/products`
+- `PATCH /api/v1/products/{product_id}`
+- `POST /api/v1/operations/stock`
+- `POST /api/v1/operations/sales`
+- `POST /api/v1/operations/expenses`
+
+Les routes protégées attendent le jeton Supabase dans `Authorization: Bearer <access_token>`.
+
 ## Base de données
 
 Appliquer `database/schema.sql` dans un projet Supabase. Configurer les variables de `.env.example` dans un fichier `.env` local sans committer de secret.
