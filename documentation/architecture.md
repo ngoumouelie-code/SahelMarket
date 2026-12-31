@@ -16,6 +16,17 @@
 - Schéma SQL initial avec relations, index et politiques RLS.
 - Variables d'environnement documentées sans secret réel.
 
+## Architecture MVP retenue
+
+Pour éviter une dépendance fragile pendant la validation terrain, le frontend MVP utilise Supabase Auth, RLS et les fonctions SQL transactionnelles pour les opérations commerciales. FastAPI reste disponible comme couche métier préparée, mais n'est pas encore une dépendance obligatoire du parcours frontend.
+
+Avant l'assistant IA, il faudra choisir entre :
+
+1. conserver Supabase/RPC comme couche transactionnelle du MVP ; ou
+2. migrer complètement les opérations vers FastAPI, avec des tests d'intégration et une configuration JWT stable.
+
+L'IA devra utiliser FastAPI pour interpréter et valider ses propositions, même si le MVP commercial conserve temporairement Supabase/RPC.
+
 ## Décisions à valider avant les ventes
 
 1. Méthode de valorisation du stock lorsque le prix d'achat varie (coût moyen recommandé pour le MVP).
