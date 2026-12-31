@@ -43,6 +43,8 @@ Si le schéma avait déjà été exécuté avant l'ajout des droits SQL, exécut
 
 Pour activer les entrées de stock et les ventes atomiques, exécuter ensuite une seule fois `database/patch_stock_sales.sql`.
 
+Pour activer les pertes, retours et corrections de stock, exécuter une seule fois `database/patch_stock_corrections.sql`.
+
 ## Authentification
 
 Copier `.env.example` vers `.env` à la racine du projet, puis renseigner `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` depuis les réglages API de Supabase. Le frontend utilise uniquement la clé `anon` publique ; la clé `service_role` ne doit jamais être ajoutée au frontend.

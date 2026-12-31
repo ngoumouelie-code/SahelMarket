@@ -19,6 +19,7 @@ type HistoryPeriod = 'today' | 'week' | 'month' | 'custom'
 type HistoryData = { sales: Array<{ id: string; total_amount: number; total_cost: number; sold_at: string }>; expenses: Array<{ id: string; category: string; amount: number; description: string | null; occurred_at: string }>; movements: Array<{ id: string; movement_type: string; quantity_delta: number; unit_cost: number | null; created_at: string; product?: Array<{ name: string }> | null }> }
 
 function LoginPage({ onLoggedIn }: { onLoggedIn: (user: User) => void }) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -29,21 +30,25 @@ function LoginPage({ onLoggedIn }: { onLoggedIn: (user: User) => void }) {
     setError('')
     if (!supabase) { setError('Supabase n’est pas encore configuré dans le fichier .env.'); return }
     setLoading(true)
-    const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+    const result = mode === 'login'
+      ? await supabase.auth.signInWithPassword({ email, password })
+      : await supabase.auth.signUp({ email, password })
     setLoading(false)
-    if (signInError) { setError('Connexion impossible. Vérifiez votre adresse et votre mot de passe.'); return }
-    if (data.user) onLoggedIn(data.user)
+    if (result.error) { setError(result.error.message); return }
+    if (mode === 'signup' && !result.data.session) { setError('Compte créé. Vérifiez votre e-mail avant de vous connecter.'); return }
+    if (result.data.user) onLoggedIn(result.data.user)
   }
 
   return <main className="auth-shell"><section className="auth-card">
-    <span className="eyebrow">SahelMarket AI</span><h1>Bienvenue</h1><p>Connectez-vous pour gérer votre commerce.</p>
+    <span className="eyebrow">SahelMarket AI</span><h1>{mode === 'login' ? 'Bienvenue' : 'Créer un compte'}</h1><p>{mode === 'login' ? 'Connectez-vous pour gérer votre commerce.' : 'Créez votre compte commerçant.'}</p>
     {!isSupabaseConfigured && <div className="notice warning">Configurez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY dans votre fichier .env.</div>}
     <form onSubmit={handleSubmit} className="form-stack">
       <label>Adresse e-mail<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
       <label>Mot de passe<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
       {error && <div className="notice error">{error}</div>}
-      <button type="submit" disabled={loading}>{loading ? 'Connexion…' : 'Se connecter'}</button>
+      <button type="submit" disabled={loading}>{loading ? 'Patientez…' : mode === 'login' ? 'Se connecter' : 'Créer le compte'}</button>
     </form>
+    <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError('') }}>{mode === 'login' ? 'Créer un compte' : 'J’ai déjà un compte'}</button>
   </section></main>
 }
 
@@ -63,6 +68,40 @@ function BusinessSetup({ user, onCreated }: { user: User; onCreated: (business: 
   }
 
   return <section className="empty-panel setup-panel"><span className="eyebrow">Première configuration</span><h2>Créez votre commerce</h2><p>Cette information sera associée à vos produits, ventes et dépenses.</p><form onSubmit={createBusiness} className="inline-form"><input aria-label="Nom du commerce" placeholder="Nom du commerce" value={name} onChange={(event) => setName(event.target.value)} required /><button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Créer le commerce'}</button></form>{error && <div className="notice error">{error}</div>}</section>
+}
+
+function BusinessProfileForm({ business, onSaved }: { business: Business; onSaved: (business: Business) => void }) {
+  const [name, setName] = useState(business.name)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setSaving(true)
+    if (!supabase) return
+    const { data, error: updateError } = await supabase.from('businesses').update({ name: name.trim() }).eq('id', business.id).select('id, name, currency').single()
+    setSaving(false)
+    if (updateError) { setError(updateError.message); return }
+    onSaved(data)
+  }
+  return <form onSubmit={submit} className="settings-form"><h3>Informations du commerce</h3><label>Nom du commerce<input value={name} onChange={(event) => setName(event.target.value)} required /></label>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button></form>
+}
+
+function ProfileForm({ user }: { user: User }) {
+  const [fullName, setFullName] = useState(String(user.user_metadata.full_name ?? ''))
+  const [phone, setPhone] = useState(String(user.user_metadata.phone ?? ''))
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setMessage(''); setSaving(true)
+    if (!supabase) return
+    const { error: authError } = await supabase.auth.updateUser({ data: { full_name: fullName.trim(), phone: phone.trim() } })
+    if (authError) { setSaving(false); setError(authError.message); return }
+    const { error: profileError } = await supabase.from('profiles').update({ full_name: fullName.trim() || null, phone: phone.trim() || null }).eq('id', user.id)
+    setSaving(false)
+    if (profileError) { setError(profileError.message); return }
+    setMessage('Profil enregistré.')
+  }
+  return <form onSubmit={submit} className="settings-form"><h3>Mon profil</h3><label>Nom complet<input value={fullName} onChange={(event) => setFullName(event.target.value)} /></label><label>Téléphone<input value={phone} onChange={(event) => setPhone(event.target.value)} /></label>{error && <div className="notice error">{error}</div>}{message && <div className="notice success">{message}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Enregistrer'}</button></form>
 }
 
 function ProductForm({ businessId, onCreated }: { businessId: string; onCreated: (product: Product) => void }) {
@@ -139,25 +178,45 @@ function StockEntryForm({ businessId, products, onSaved }: { businessId: string;
   return <form onSubmit={submit} className="compact-form"><h3>Entrée de stock</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label><label>Quantité<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label><label>Coût unitaire (optionnel)<input type="number" min="0" step="0.01" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} /></label><label>Note (optionnel)<input value={note} onChange={(event) => setNote(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter au stock'}</button></form>
 }
 
-function SaleForm({ businessId, products, onSaved }: { businessId: string; products: Product[]; onSaved: (productId: string, quantity: number) => void }) {
+function StockAdjustmentForm({ businessId, products, onSaved }: { businessId: string; products: Product[]; onSaved: (productId: string, delta: number) => void }) {
   const [productId, setProductId] = useState('')
+  const [movementType, setMovementType] = useState('loss')
   const [quantity, setQuantity] = useState('')
+  const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError('')
     if (!supabase || !productId) { setError('Sélectionnez un produit.'); return }
     const parsedQuantity = Number(quantity)
     if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) { setError('La quantité doit être supérieure à zéro.'); return }
     setSaving(true)
-    const { error: rpcError } = await supabase.rpc('record_sale', { p_business_id: businessId, p_items: [{ product_id: productId, quantity: parsedQuantity }], p_sold_at: new Date().toISOString() })
+    const { error: rpcError } = await supabase.rpc('adjust_stock', { p_business_id: businessId, p_product_id: productId, p_quantity: parsedQuantity, p_movement_type: movementType, p_note: note.trim() || null })
     setSaving(false)
     if (rpcError) { setError(rpcError.message); return }
-    onSaved(productId, parsedQuantity); setQuantity('')
+    onSaved(productId, movementType === 'loss' ? -parsedQuantity : parsedQuantity); setQuantity(''); setNote('')
   }
+  return <form onSubmit={submit} className="compact-form"><h3>Correction de stock</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} — stock : {product.quantity}</option>)}</select></label><label>Type<select value={movementType} onChange={(event) => setMovementType(event.target.value)}><option value="loss">Perte</option><option value="return">Retour</option><option value="adjustment">Correction positive</option></select></label><label>Quantité<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label><label>Note<input value={note} onChange={(event) => setNote(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Appliquer la correction'}</button></form>
+}
 
-  return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une vente</h3><div className="form-grid compact-grid"><label>Produit<select value={productId} onChange={(event) => setProductId(event.target.value)} required><option value="">Choisir…</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name} — stock : {product.quantity}</option>)}</select></label><label>Quantité vendue<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} required /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Valider la vente'}</button></form>
+function SaleForm({ businessId, products, onSaved }: { businessId: string; products: Product[]; onSaved: (lines: Array<{ productId: string; quantity: number }>) => void }) {
+  const [lines, setLines] = useState([{ productId: '', quantity: '' }])
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  function updateLine(index: number, key: 'productId' | 'quantity', value: string) { setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, [key]: value } : line)) }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError('')
+    if (!supabase) return
+    const validLines = lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) }))
+    if (validLines.some((line) => !line.productId || !Number.isFinite(line.quantity) || line.quantity <= 0)) { setError('Chaque ligne doit avoir un produit et une quantité valide.'); return }
+    if (new Set(validLines.map((line) => line.productId)).size !== validLines.length) { setError('Un même produit ne peut apparaître qu’une seule fois dans la vente.'); return }
+    setSaving(true)
+    const { error: rpcError } = await supabase.rpc('record_sale', { p_business_id: businessId, p_items: validLines.map((line) => ({ product_id: line.productId, quantity: line.quantity })), p_sold_at: new Date().toISOString() })
+    setSaving(false)
+    if (rpcError) { setError(rpcError.message); return }
+    onSaved(validLines); setLines([{ productId: '', quantity: '' }])
+  }
+  return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une vente</h3>{lines.map((line, index) => <div className="sale-line" key={index}><label>Produit<select value={line.productId} onChange={(event) => updateLine(index, 'productId', event.target.value)} required><option value="">Choisir…</option>{products.filter((product) => !lines.some((other, otherIndex) => otherIndex !== index && other.productId === product.id)).map((product) => <option key={product.id} value={product.id}>{product.name} — stock : {product.quantity}</option>)}</select></label><label>Quantité vendue<input type="number" min="0.001" step="0.001" value={line.quantity} onChange={(event) => updateLine(index, 'quantity', event.target.value)} required /></label>{lines.length > 1 && <button type="button" className="button-danger remove-line" onClick={() => setLines((current) => current.filter((_item, lineIndex) => lineIndex !== index))}>Retirer</button>}</div>)}<div className="form-actions"><button type="button" className="button-secondary" onClick={() => setLines((current) => [...current, { productId: '', quantity: '' }])}>+ Ajouter un produit</button><button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Valider la vente'}</button></div>{error && <div className="notice error">{error}</div>}</form>
 }
 
 function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () => void }) {
@@ -281,11 +340,12 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
     <header className="topbar"><div><span className="eyebrow">SahelMarket AI</span><strong>{business?.name ?? 'Mon commerce'}</strong></div><div className="user-actions"><span>{user.email}</span><button className="button-secondary" onClick={onSignOut}>Se déconnecter</button></div></header>
     <section className="dashboard-content">
       {error && <div className="notice error">{error}</div>}
+      {business && <details className="settings-panel"><summary>Paramètres du compte et du commerce</summary><div className="settings-grid"><ProfileForm user={user} /><BusinessProfileForm business={business} onSaved={setBusiness} /></div></details>}
       {!business ? <BusinessSetup user={user} onCreated={setBusiness} /> : <>
         <div className="page-heading"><div><h1>Tableau de bord</h1><p>Votre activité du jour, en {business.currency}.</p></div><span className="count-badge">{products.length} produit{products.length > 1 ? 's' : ''}</span></div>
         <div className="metrics-grid"><article className="metric-card"><span>Chiffre d’affaires</span><strong>{metrics.revenue.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Dépenses</span><strong>{metrics.expenses.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Marge brute</span><strong>{metrics.margin.toLocaleString('fr-FR')} {business.currency}</strong><small>Avant dépenses opérationnelles</small></article><article className="metric-card"><span>Ventes</span><strong>{metrics.salesCount}</strong><small>Transaction{metrics.salesCount > 1 ? 's' : ''} aujourd’hui</small></article></div>
         <ProductForm businessId={business.id} onCreated={(product) => setProducts((current) => [...current, product].sort((a, b) => a.name.localeCompare(b.name)))} />
-        <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(productId, quantity) => { setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity - quantity } : product)); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
+        <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><StockAdjustmentForm businessId={business.id} products={products} onSaved={(productId, delta) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + delta } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(lines) => { setProducts((current) => current.map((product) => { const line = lines.find((item) => item.productId === product.id); return line ? { ...product, quantity: product.quantity - line.quantity } : product })); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
         {editingProduct && <ProductEditForm product={editingProduct} onSaved={(updated) => { setProducts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditingProduct(null) }} onCancel={() => setEditingProduct(null)} />}
         <section className="product-list"><h2>Catalogue</h2>{products.length === 0 ? <p className="empty-copy">Aucun produit enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Produit</th><th>Unité</th><th>Prix de vente</th><th>Stock</th><th>État</th><th>Actions</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.category ?? 'Sans catégorie'}</small></td><td>{product.unit}</td><td>{product.sale_price.toLocaleString('fr-FR')} {business.currency}</td><td>{product.quantity}</td><td><span className={product.quantity <= product.low_stock_threshold ? 'stock-low' : 'stock-ok'}>{product.quantity <= product.low_stock_threshold ? 'Stock faible' : 'Disponible'}</span></td><td><div className="row-actions"><button className="button-secondary" onClick={() => setEditingProduct(product)}>Modifier</button><button className="button-danger" onClick={() => void deactivateProduct(product)}>Désactiver</button></div></td></tr>)}</tbody></table></div>}</section>
         <HistoryPanel businessId={business.id} currency={business.currency} />
@@ -307,3 +367,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+
