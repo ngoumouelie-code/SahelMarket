@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+from typing import Literal
 
 
 class BusinessCreate(BaseModel):
@@ -68,4 +69,25 @@ class ExpenseCreate(BaseModel):
     amount: Decimal = Field(gt=0)
     description: str | None = Field(default=None, max_length=500)
     occurred_at: datetime | None = None
+
+
+class AIInterpretRequest(BaseModel):
+    business_id: UUID
+    message: str = Field(min_length=2, max_length=1000)
+
+
+class AIProposal(BaseModel):
+    type: Literal['sale', 'expense', 'stock_entry']
+    product_id: UUID | None = None
+    product_name: str | None = None
+    quantity: Decimal | None = Field(default=None, gt=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    amount: Decimal | None = Field(default=None, gt=0)
+    category: str | None = Field(default=None, pattern="^(transport|rent|electricity|labor|other)$")
+    currency: Literal['XAF'] = 'XAF'
+    requires_confirmation: Literal[True] = True
+
+
+class AIConfirmRequest(BaseModel):
+    interaction_id: UUID
 

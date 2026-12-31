@@ -2,6 +2,7 @@ import { FormEvent, StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { User } from '@supabase/supabase-js'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { apiFetch } from './lib/api'
 import './styles.css'
 
 type Business = { id: string; name: string; currency: string }
@@ -241,6 +242,30 @@ function ExpenseForm({ businessId, onSaved }: { businessId: string; onSaved: () 
   return <form onSubmit={submit} className="compact-form"><h3>Enregistrer une dépense</h3><div className="form-grid compact-grid"><label>Catégorie<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="transport">Transport</option><option value="rent">Loyer</option><option value="electricity">Électricité</option><option value="labor">Main-d’œuvre</option><option value="other">Autre</option></select></label><label>Montant (XAF)<input type="number" min="1" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label><label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} /></label></div>{error && <div className="notice error">{error}</div>}<button type="submit" disabled={saving}>{saving ? 'Enregistrement…' : 'Ajouter la dépense'}</button></form>
 }
 
+type AIProposal = { type: 'sale' | 'expense' | 'stock_entry'; product_name: string | null; quantity: number | null; unit_price: number | null; amount: number | null; category: string | null; currency: string; requires_confirmation: true }
+
+function AssistantPanel({ businessId }: { businessId: string }) {
+  const [message, setMessage] = useState('')
+  const [proposal, setProposal] = useState<AIProposal | null>(null)
+  const [interactionId, setInteractionId] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(false)
+  async function interpret(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setNotice(''); setLoading(true)
+    try { const result = await apiFetch<{ interaction_id: string; proposal: AIProposal }>('/api/v1/ai/interpret', { method: 'POST', body: JSON.stringify({ business_id: businessId, message }) }); setInteractionId(result.interaction_id); setProposal(result.proposal) }
+    catch (apiError) { setError((apiError as Error).message) }
+    setLoading(false)
+  }
+  async function confirm() {
+    setError(''); setNotice(''); setLoading(true)
+    try { await apiFetch(`/api/v1/ai/confirm`, { method: 'POST', body: JSON.stringify({ interaction_id: interactionId }) }); setNotice('Opération confirmée et enregistrée.'); setProposal(null); setInteractionId(''); setMessage('') }
+    catch (apiError) { setError((apiError as Error).message) }
+    setLoading(false)
+  }
+  return <section className="assistant-panel"><div><span className="eyebrow">Assistant IA</span><h2>Saisir en langage naturel</h2><p>Écrivez une vente, une dépense ou une entrée de stock. Rien ne sera enregistré sans votre confirmation.</p></div><form onSubmit={interpret} className="assistant-form"><textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Ex. J’ai vendu 3 sacs de riz à 22 000 francs chacun." required /><button type="submit" disabled={loading}>{loading ? 'Analyse…' : 'Analyser'}</button></form>{proposal && <div className="proposal"><h3>Proposition à vérifier</h3><p><strong>Type :</strong> {proposal.type}</p>{proposal.product_name && <p><strong>Produit :</strong> {proposal.product_name}</p>}{proposal.quantity !== null && <p><strong>Quantité :</strong> {proposal.quantity}</p>}{proposal.unit_price !== null && <p><strong>Prix unitaire :</strong> {proposal.unit_price?.toLocaleString('fr-FR')} {proposal.currency}</p>}{proposal.amount !== null && <p><strong>Montant :</strong> {proposal.amount?.toLocaleString('fr-FR')} {proposal.currency}</p>}<div className="proposal-actions"><button type="button" onClick={() => void confirm()} disabled={loading}>Confirmer l’opération</button><button type="button" className="button-secondary" onClick={() => { setProposal(null); setInteractionId('') }}>Annuler</button></div></div>}{error && <div className="notice error">{error}</div>}{notice && <div className="notice success">{notice}</div>}</section>
+}
+
 function HistoryPanel({ businessId, currency }: { businessId: string; currency: string }) {
   const [period, setPeriod] = useState<HistoryPeriod>('today')
   const [customStart, setCustomStart] = useState('')
@@ -344,6 +369,7 @@ function Dashboard({ user, onSignOut }: { user: User; onSignOut: () => void }) {
       {!business ? <BusinessSetup user={user} onCreated={setBusiness} /> : <>
         <div className="page-heading"><div><h1>Tableau de bord</h1><p>Votre activité du jour, en {business.currency}.</p></div><span className="count-badge">{products.length} produit{products.length > 1 ? 's' : ''}</span></div>
         <div className="metrics-grid"><article className="metric-card"><span>Chiffre d’affaires</span><strong>{metrics.revenue.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Dépenses</span><strong>{metrics.expenses.toLocaleString('fr-FR')} {business.currency}</strong><small>Aujourd’hui</small></article><article className="metric-card"><span>Marge brute</span><strong>{metrics.margin.toLocaleString('fr-FR')} {business.currency}</strong><small>Avant dépenses opérationnelles</small></article><article className="metric-card"><span>Ventes</span><strong>{metrics.salesCount}</strong><small>Transaction{metrics.salesCount > 1 ? 's' : ''} aujourd’hui</small></article></div>
+        <AssistantPanel businessId={business.id} />
         <ProductForm businessId={business.id} onCreated={(product) => setProducts((current) => [...current, product].sort((a, b) => a.name.localeCompare(b.name)))} />
         <div className="operations-grid"><StockEntryForm businessId={business.id} products={products} onSaved={(productId, quantity, unitCost) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + quantity, purchase_price: unitCost ?? product.purchase_price } : product))} /><StockAdjustmentForm businessId={business.id} products={products} onSaved={(productId, delta) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, quantity: product.quantity + delta } : product))} /><SaleForm businessId={business.id} products={products} onSaved={(lines) => { setProducts((current) => current.map((product) => { const line = lines.find((item) => item.productId === product.id); return line ? { ...product, quantity: product.quantity - line.quantity } : product })); void loadMetrics(business.id) }} /><ExpenseForm businessId={business.id} onSaved={() => void loadMetrics(business.id)} /></div>
         {editingProduct && <ProductEditForm product={editingProduct} onSaved={(updated) => { setProducts((current) => current.map((item) => item.id === updated.id ? updated : item)); setEditingProduct(null) }} onCancel={() => setEditingProduct(null)} />}

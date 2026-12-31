@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
     allowed_origins: str = "http://localhost:5173"
+    ai_api_url: str = "https://api.openai.com/v1/chat/completions"
+    ai_api_key: str = ""
+    ai_model: str = "gpt-4o-mini"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
 

@@ -58,6 +58,15 @@ td small { display: block; color: #55716a; margin-top: .25rem; }
 .sale-line { display: grid; grid-template-columns: 2fr 1fr auto; align-items: end; gap: 1rem; margin-bottom: 1rem; }
 .remove-line { background: transparent; color: #a13b32; border: 1px solid #efc5c0; }
 .form-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+.assistant-panel { margin-top: 1.5rem; padding: 1.5rem; background: #17332f; color: white; border-radius: 16px; }
+.assistant-panel p { color: #d3e6df; }
+.assistant-form { display: flex; gap: .75rem; margin-top: 1rem; }
+.assistant-form textarea { flex: 1; min-height: 74px; resize: vertical; border: 1px solid #60978b; border-radius: 10px; padding: .85rem 1rem; font: inherit; }
+.assistant-form button, .assistant-panel .proposal button { background: #f2c66d; color: #17332f; }
+.proposal { margin-top: 1rem; padding: 1rem; border-radius: 12px; background: #f4f7f3; color: #17332f; }
+.proposal p { color: #55716a; margin: .45rem 0; }
+.proposal-actions { display: flex; gap: .75rem; margin-top: 1rem; flex-wrap: wrap; }
+.proposal-actions .button-secondary { background: transparent; color: #0f766e; }
 .edit-panel { margin-top: 1.5rem; padding: 1.5rem; background: #eef8f4; border: 1px solid #b8d4ca; border-radius: 16px; }
 .edit-panel h3 { margin-top: 0; }
 .edit-actions { display: flex; align-items: end; gap: .75rem; }
@@ -79,6 +88,7 @@ td small { display: block; color: #55716a; margin-top: .25rem; }
 @media (max-width: 900px) { .form-grid, .operations-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 700px) { .operations-grid { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .settings-grid, .sale-line { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .assistant-form { flex-direction: column; } }
 @media (max-width: 900px) { .history-grid { grid-template-columns: 1fr; } .history-heading { flex-direction: column; } .period-controls { justify-content: start; } }
 @media (max-width: 420px) { .metrics-grid, .form-grid { grid-template-columns: 1fr; } .inline-form { flex-direction: column; } }
 

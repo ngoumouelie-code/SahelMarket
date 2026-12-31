@@ -32,6 +32,8 @@ L’API utilise `DATABASE_URL` et `SUPABASE_URL` dans le `.env` racine. `SUPABAS
 - `POST /api/v1/operations/expenses`
 - `GET /api/v1/reports/dashboard`
 - `GET /api/v1/reports/history`
+- `POST /api/v1/ai/interpret`
+- `POST /api/v1/ai/confirm`
 
 Les routes protégées attendent le jeton Supabase dans `Authorization: Bearer <access_token>`.
 
