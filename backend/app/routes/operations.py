@@ -1,52 +1,75 @@
-from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header
 
 from ..auth import CurrentUser, get_current_user
 from ..db import get_connection
-from ..schemas import ExpenseCreate, SaleCreate, StockEntryCreate
-from .products import ensure_business
+from ..schemas import (
+    ExpenseCreate,
+    SaleCancelRequest,
+    SaleCreate,
+    StockAdjustmentCreate,
+    StockEntryCreate,
+)
+from ..services import operations as op_service
 
 router = APIRouter(prefix="/operations", tags=["operations"])
 
 
 @router.post("/stock", status_code=201)
-def add_stock(payload: StockEntryCreate, user: CurrentUser = Depends(get_current_user)) -> dict[str, str | UUID]:
+def add_stock(
+    payload: StockEntryCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if idempotency_key and not payload.client_request_id:
+        payload = payload.model_copy(update={"client_request_id": idempotency_key.strip()})
     with get_connection() as connection:
-        ensure_business(connection, payload.business_id, user.id)
-        product = connection.execute("select id from public.products where id = %s and business_id = %s and is_active for update", (payload.product_id, payload.business_id)).fetchone()
-        if not product:
-            raise HTTPException(status_code=404, detail="Produit introuvable ou inactif")
-        connection.execute("update public.products set quantity = quantity + %s, purchase_price = coalesce(%s, purchase_price), updated_at = now() where id = %s", (payload.quantity, payload.unit_cost, payload.product_id))
-        movement = connection.execute("insert into public.stock_movements (business_id, product_id, movement_type, quantity_delta, unit_cost, note, created_by) values (%s,%s,'purchase',%s,%s,%s,%s) returning id", (payload.business_id, payload.product_id, payload.quantity, payload.unit_cost, payload.note, user.id)).fetchone()
-    return {"id": movement["id"], "status": "created"}
+        return op_service.add_stock(connection, user.id, payload)
+
+
+@router.post("/stock/adjust", status_code=201)
+def adjust_stock(
+    payload: StockAdjustmentCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if idempotency_key and not payload.client_request_id:
+        payload = payload.model_copy(update={"client_request_id": idempotency_key.strip()})
+    with get_connection() as connection:
+        return op_service.adjust_stock(connection, user.id, payload)
 
 
 @router.post("/sales", status_code=201)
-def record_sale(payload: SaleCreate, user: CurrentUser = Depends(get_current_user)) -> dict[str, str | UUID | Decimal]:
+def record_sale(
+    payload: SaleCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if idempotency_key and not payload.client_request_id:
+        payload = payload.model_copy(update={"client_request_id": idempotency_key.strip()})
     with get_connection() as connection:
-        ensure_business(connection, payload.business_id, user.id)
-        sale = connection.execute("insert into public.sales (business_id, sold_at, created_by) values (%s, coalesce(%s, now()), %s) returning id", (payload.business_id, payload.sold_at, user.id)).fetchone()
-        total = Decimal("0"); cost = Decimal("0")
-        for item in payload.items:
-            product = connection.execute("select id, name, quantity, sale_price, purchase_price from public.products where id = %s and business_id = %s and is_active for update", (item.product_id, payload.business_id)).fetchone()
-            if not product:
-                raise HTTPException(status_code=404, detail="Produit introuvable ou inactif")
-            if product["quantity"] < item.quantity:
-                raise HTTPException(status_code=409, detail=f"Stock insuffisant pour {product['name']}")
-            connection.execute("insert into public.sale_items (sale_id, product_id, quantity, unit_sale_price, unit_cost_price) values (%s,%s,%s,%s,%s)", (sale["id"], item.product_id, item.quantity, product["sale_price"], product["purchase_price"]))
-            connection.execute("update public.products set quantity = quantity - %s, updated_at = now() where id = %s", (item.quantity, item.product_id))
-            connection.execute("insert into public.stock_movements (business_id, product_id, movement_type, quantity_delta, unit_cost, reference_id, created_by) values (%s,%s,'sale',%s,%s,%s,%s)", (payload.business_id, item.product_id, -item.quantity, product["purchase_price"], sale["id"], user.id))
-            total += item.quantity * product["sale_price"]; cost += item.quantity * product["purchase_price"]
-        connection.execute("update public.sales set total_amount = %s, total_cost = %s where id = %s", (total, cost, sale["id"]))
-    return {"id": sale["id"], "status": "created", "total_amount": total}
+        return op_service.record_sale(connection, user.id, payload)
+
+
+@router.post("/sales/{sale_id}/cancel")
+def cancel_sale(
+    sale_id: UUID,
+    payload: SaleCancelRequest,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    with get_connection() as connection:
+        return op_service.cancel_sale(connection, sale_id, user.id, payload)
 
 
 @router.post("/expenses", status_code=201)
-def create_expense(payload: ExpenseCreate, user: CurrentUser = Depends(get_current_user)) -> dict[str, str | UUID]:
+def create_expense(
+    payload: ExpenseCreate,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    if idempotency_key and not payload.client_request_id:
+        payload = payload.model_copy(update={"client_request_id": idempotency_key.strip()})
     with get_connection() as connection:
-        ensure_business(connection, payload.business_id, user.id)
-        row = connection.execute("insert into public.expenses (business_id, category, amount, description, occurred_at, created_by) values (%s,%s,%s,%s,coalesce(%s, now()),%s) returning id", (payload.business_id, payload.category, payload.amount, payload.description, payload.occurred_at, user.id)).fetchone()
-    return {"id": row["id"], "status": "created"}
-
+        return op_service.create_expense(connection, user.id, payload)
