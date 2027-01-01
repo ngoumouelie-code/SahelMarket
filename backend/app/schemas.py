@@ -238,6 +238,7 @@ AIQueryType = Literal[
     "sales_summary",
     "expenses_summary",
     "top_products",
+    "stock_status",
     "low_stock",
     "price_history",
     "price_changes",

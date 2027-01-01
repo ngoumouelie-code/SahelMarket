@@ -85,6 +85,11 @@ def test_local_parser_decimal_weight_sale() -> None:
     assert parsed["items"][0]["unit_price"] == 800
 
 
+def test_local_parser_stock_status_query() -> None:
+    parsed = parse_local_message("Quel est l'état du stock ?")
+    assert parsed == {"type": "query", "query_type": "stock_status", "period": "today"}
+
+
 def test_proposal_flags_price_difference_and_insufficient_stock() -> None:
     catalog = _sample_catalog()
     proposal = _build_validated_proposal(

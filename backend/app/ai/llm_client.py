@@ -27,7 +27,7 @@ Types possibles :
 2) "expense" (dépense opérationnelle : transport, rent, electricity, labor, other)
 3) "stock_entry" (réapprovisionnement / entrée de stock)
 4) "stock_adjustment" (loss = perte, return = retour client, adjustment = correction)
-5) "query" (question sur l'activité : sales_summary, expenses_summary, top_products, low_stock, price_history, price_changes)
+5) "query" (question sur l'activité : sales_summary, expenses_summary, top_products, stock_status, low_stock, price_history, price_changes)
 
 Format JSON strict :
 {
@@ -37,7 +37,7 @@ Format JSON strict :
   "category": "transport|rent|electricity|labor|other ou null",
   "movement_type": "loss|return|adjustment ou null",
   "direction": "increase|decrease ou null",
-  "query_type": "sales_summary|expenses_summary|top_products|low_stock|price_history|price_changes ou null",
+  "query_type": "sales_summary|expenses_summary|top_products|stock_status|low_stock|price_history|price_changes ou null",
   "product_name": "string ou null",
   "period": "today|week|month ou null",
   "currency": "XAF",

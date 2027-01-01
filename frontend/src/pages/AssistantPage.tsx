@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { IconAlert, IconCheck, IconHistory, IconSend, IconSparkles, IconX } from '../components/Icons'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { IconAlert, IconCheck, IconHistory, IconMic, IconSend, IconSparkles, IconX } from '../components/Icons'
 import { useToast } from '../components/Toast'
 import { apiFetch } from '../lib/api'
 import {
@@ -20,6 +20,7 @@ interface AssistantPageProps {
 }
 
 const SUGGESTIONS = [
+  'Quel est l’état du stock ?',
   'Combien ai-je vendu aujourd’hui ?',
   'Quels produits sont presque épuisés ?',
   'Quel produit ai-je le plus vendu ?',
@@ -27,6 +28,31 @@ const SUGGESTIONS = [
   'J’ai vendu 2 sacs de riz',
   'J’ai reçu 10 cartons d’huile à 10 000',
 ]
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>
+}
+
+interface SpeechRecognitionLike {
+  lang: string
+  interimResults: boolean
+  maxAlternatives: number
+  start: () => void
+  stop: () => void
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
+
+function getSpeechRecognition(): SpeechRecognitionConstructor | null {
+  const speechWindow = window as Window & {
+    SpeechRecognition?: SpeechRecognitionConstructor
+    webkitSpeechRecognition?: SpeechRecognitionConstructor
+  }
+  return speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition ?? null
+}
 
 function providerLabel(provider: string | null): string {
   if (!provider) return 'IA'
@@ -47,6 +73,9 @@ export function AssistantPage({ business, products, refreshKey, onDataChanged }:
   const [useMentionedPrice, setUseMentionedPrice] = useState(false)
   const [selectedProducts, setSelectedProducts] = useState<Record<number, string>>({})
   const [overrideQuantities, setOverrideQuantities] = useState<Record<number, string>>({})
+  const [isListening, setIsListening] = useState(false)
+  const [voiceSupported, setVoiceSupported] = useState(false)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
 
   function loadHistory() {
     apiFetch<AIHistoryItem[]>(`/api/v1/ai/history?business_id=${business.id}&limit=15`)
@@ -56,7 +85,41 @@ export function AssistantPage({ business, products, refreshKey, onDataChanged }:
 
   useEffect(() => {
     loadHistory()
+    setVoiceSupported(Boolean(getSpeechRecognition()))
+    return () => recognitionRef.current?.stop()
   }, [business.id, refreshKey])
+
+  function toggleVoice() {
+    if (isListening) {
+      recognitionRef.current?.stop()
+      return
+    }
+    const SpeechRecognition = getSpeechRecognition()
+    if (!SpeechRecognition) {
+      setError('La saisie vocale n’est pas disponible dans ce navigateur. Utilisez Chrome ou Edge, ou saisissez votre demande au clavier.')
+      return
+    }
+    setError('')
+    const recognition = new SpeechRecognition()
+    recognition.lang = 'fr-FR'
+    recognition.interimResults = false
+    recognition.maxAlternatives = 1
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim()
+      if (transcript) setMessage((current) => current ? `${current} ${transcript}` : transcript)
+    }
+    recognition.onerror = () => {
+      setIsListening(false)
+      setError('La commande vocale n’a pas pu être captée. Vérifiez l’autorisation du microphone et réessayez.')
+    }
+    recognition.onend = () => {
+      setIsListening(false)
+      recognitionRef.current = null
+    }
+    recognitionRef.current = recognition
+    setIsListening(true)
+    recognition.start()
+  }
 
   async function runInterpret(textToAnalyze: string) {
     const cleaned = textToAnalyze.trim()
@@ -205,10 +268,22 @@ export function AssistantPage({ business, products, refreshKey, onDataChanged }:
               />
               <div className="ai-composer-footer">
                 <span className="ai-composer-hint">Parseur local gratuit + Gemini Flash / Groq en secours</span>
+                <div className="ai-composer-actions">
+                <button
+                  type="button"
+                  className={`voice-button ${isListening ? 'is-listening' : ''}`}
+                  onClick={toggleVoice}
+                  disabled={loading}
+                  title={voiceSupported ? 'Parler à l’assistant' : 'Saisie vocale disponible avec Chrome ou Edge'}
+                  aria-label={isListening ? 'Arrêter la saisie vocale' : 'Démarrer la saisie vocale'}
+                >
+                  <IconMic size={17} /> {isListening ? 'Écoute…' : 'Parler'}
+                </button>
                 <button type="submit" className="btn-gold" disabled={loading}>
                   {loading ? <span className="spinner" /> : <IconSend size={17} />}
                   {loading ? 'Analyse…' : 'Analyser'}
                 </button>
+                </div>
               </div>
             </form>
 

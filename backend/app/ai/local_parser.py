@@ -90,7 +90,10 @@ def _parse_query(folded: str) -> dict[str, Any] | None:
                 }
         return {"type": "query", "query_type": "price_changes", "period": period}
 
-    # Low stock queries
+    # Stock status / low stock queries
+    if any(k in folded for k in ("etat du stock", "situation du stock", "stock actuel", "niveau du stock", "ou en est le stock")):
+        return {"type": "query", "query_type": "stock_status", "period": "today"}
+
     if any(k in folded for k in ("presque epuise", "rupture", "stock faible", "stocks faibles", "manque", "reapprovisionner", "bientot fini")):
         return {"type": "query", "query_type": "low_stock", "period": "today"}
 

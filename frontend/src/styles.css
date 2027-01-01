@@ -1185,6 +1185,36 @@ textarea {
   flex-wrap: wrap;
 }
 
+.ai-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.voice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.68rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-weight: 700;
+}
+
+.voice-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: var(--gold-bright);
+}
+
+.voice-button.is-listening {
+  background: var(--clay);
+  border-color: #f2a18c;
+  animation: pulseSoft 1.25s ease-in-out infinite;
+}
+
 .ai-composer-hint {
   font-size: 0.78rem;
   color: rgba(251, 247, 241, 0.72);

@@ -107,6 +107,25 @@ def _answer_query(
             answer = f"{len(low)} produit(s) en stock faible : " + " ; ".join(parts) + "."
         return answer, {"low_stock_count": len(low), "products": low}
 
+    if query_type == "stock_status":
+        dash = report_service.get_dashboard(connection, business_id, user_id, period="today")
+        low = dash["low_stock_products"]
+        if low:
+            details = "; ".join(
+                f"{p['name']} ({format_quantity(p['quantity'])} {p['unit']} restant)" for p in low[:5]
+            )
+            answer = (
+                f"Votre stock contient {dash['products_count']} produit(s) actif(s). "
+                f"{len(low)} sont sous le seuil d'alerte : {details}."
+            )
+        else:
+            answer = f"Votre stock contient {dash['products_count']} produit(s) actif(s) et aucun produit sous le seuil d'alerte."
+        return answer, {
+            "products_count": dash["products_count"],
+            "low_stock_count": len(low),
+            "products": low,
+        }
+
     if query_type == "price_history":
         product_name = raw.get("product_name")
         match = match_product(products, product_name=product_name)
