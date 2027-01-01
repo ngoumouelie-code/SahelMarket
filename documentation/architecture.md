@@ -1,36 +1,53 @@
-# Architecture initiale
+# Architecture backend et IA (v0.2)
 
-## Décisions
+## Principes directeurs
 
-- Le frontend React/Vite reste une PWA légère et ne contient aucune règle métier financière.
-- FastAPI sera la couche d'API et de validation métier pour les ventes, les stocks, les dépenses et l'IA.
-- PostgreSQL/Supabase conserve les données ; RLS fournit une seconde barrière d'isolation.
-- Le frontend ne reçoit jamais de clé Supabase `service_role`.
-- Les montants sont stockés en `NUMERIC`, jamais en flottants.
-- Une proposition produite par l'IA ne peut pas écrire en base sans confirmation et validation backend.
+- **Source de vérité métier unique :** FastAPI porte toutes les règles commerciales, financières et IA via une couche `backend/app/services/` partagée entre les routes REST et l'assistant IA.
+- **PostgreSQL / Supabase :** stockage transactionnel et barrière d'isolation secondaire via Row Level Security (RLS) sur toutes les tables (y compris `product_price_history`).
+- **Transactions réelles & pool de connexions :** `backend/app/db.py` utilise `psycopg_pool` et encapsule chaque requête dans une transaction explicite (`commit` en sortie normale, `rollback` automatique en cas d'exception).
+- **Sécurité :** vérification JWT Supabase ECC (`ES256`/`RS256` via JWKS) avec fallback `HS256`, distinction `401`/`503`, clé `service_role` jamais exposée au frontend.
 
-## Première tranche livrée
+## Règles métier retenues
 
-- Structure frontend/backend/database/documentation.
-- Endpoint `/health` pour vérifier que l'API démarre.
-- Schéma SQL initial avec relations, index et politiques RLS.
-- Variables d'environnement documentées sans secret réel.
+1. **Prix en FCFA (XAF) :** entiers naturels stricts (`int >= 0`, `> 0` pour les dépenses).
+2. **Quantités mixtes (`allow_decimal_quantity`) :**
+   - Entiers naturels obligatoires pour les unités discrètes (`sac`, `carton`, `pièce`, `bouteille`, `bidon`, etc.).
+   - Jusqu'à 3 décimales autorisées uniquement pour les poids et volumes (`kg`, `g`, `tonne`, `litre`, `cl`, `ml`).
+3. **Valorisation du stock & historique des prix :**
+   - Réapprovisionnement valorisé en **coût moyen pondéré (CMP)** arrondi à l'entier XAF.
+   - Chaque création, modification manuelle ou entrée de stock avec variation de prix est historisée dans `product_price_history` (`old_price`, `new_price`, `effective_unit_cost` fournisseur réel, `reason`).
+   - Alerte `margin_warning` si la marge brute passe sous le seuil (`LOW_MARGIN_WARNING_PERCENT`, 10 % par défaut) ou devient négative.
+4. **Intégrité comptable & anti-doublons :**
+   - Achats de stock (`stock_movements`) strictement séparés des dépenses opérationnelles (`expenses`).
+   - `Idempotency-Key` / `client_request_id` optionnel sur les ventes, dépenses et mouvements de stock.
+   - Annulation d'une vente par **extourne logique** (`status = 'cancelled'` + mouvement `reversal`), jamais de `DELETE`.
+5. **Fuseau horaire :** tous les agrégats (`today`, `week`, `month`, série quotidienne) sont calculés dans le fuseau du commerce (`Africa/Douala` par défaut), jamais en UTC brut.
 
-## Architecture MVP retenue
+## Architecture IA hybride gratuite (0 FCFA)
 
-Pour éviter une dépendance fragile pendant la validation terrain, le frontend MVP utilise Supabase Auth, RLS et les fonctions SQL transactionnelles pour les opérations commerciales. FastAPI reste disponible comme couche métier préparée, mais n'est pas encore une dépendance obligatoire du parcours frontend.
+```text
+Message utilisateur
+   │
+   ▼
+1. Rate limiter (protection quotas gratuits)
+   │
+   ▼
+2. Parseur local déterministe FR (local_parser.py) — 0 FCFA, hors ligne
+   │ (si non reconnu)
+   ▼
+3. LLM gratuit compatible OpenAI (llm_client.py)
+   - Principal (ex. Google Gemini Flash AI Studio)
+   - Secours optionnel (ex. Groq / OpenRouter :free / Ollama local)
+   - Données minimisées (id, nom, unité, allow_decimal_quantity uniquement)
+   │
+   ├── Intention "query" ──► Services SQL réels (zéro chiffre inventé) ──► Réponse directe
+   │
+   └── Intention d'écriture ──► Matching flou (matching.py) + contrôles stock/prix
+                                  ──► Proposition `pending` (TTL 30 min)
+                                  ──► Confirmation explicite (`POST /ai/confirm`)
+                                  ──► Appel direct des services métier transactionnels
+```
 
-Avant l'assistant IA, il faudra choisir entre :
+## Prochaine étape : Frontend & Google Sheets
 
-1. conserver Supabase/RPC comme couche transactionnelle du MVP ; ou
-2. migrer complètement les opérations vers FastAPI, avec des tests d'intégration et une configuration JWT stable.
-
-L'IA devra utiliser FastAPI pour interpréter et valider ses propositions, même si le MVP commercial conserve temporairement Supabase/RPC.
-
-## Décisions à valider avant les ventes
-
-1. Méthode de valorisation du stock lorsque le prix d'achat varie (coût moyen recommandé pour le MVP).
-2. Règles de retour, perte, correction et annulation.
-3. Rôles futurs : propriétaire seul au MVP, employés ensuite.
-4. Stratégie hors connexion : à traiter après validation du parcours connecté.
-
+Les endpoints `/api/v1/products/bulk` et `/api/v1/exports/{dataset}?format=csv|json` sont déjà prêts pour brancher le frontend et la synchronisation Google Sheets sans dupliquer de logique métier.

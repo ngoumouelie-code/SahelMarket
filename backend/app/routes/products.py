@@ -1,52 +1,98 @@
+from datetime import datetime
+from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Query
 
 from ..auth import CurrentUser, get_current_user
 from ..db import get_connection
-from ..schemas import ProductCreate, ProductOut, ProductUpdate
+from ..schemas import ProductBulkCreate, ProductCreate, ProductOut, ProductUpdate
+from ..services import products as prod_service
 
 router = APIRouter(prefix="/products", tags=["products"])
 
 
-def ensure_business(connection, business_id: UUID, user_id: str) -> None:
-    if not connection.execute("select 1 from public.businesses where id = %s and owner_id = %s", (business_id, user_id)).fetchone():
-        raise HTTPException(status_code=404, detail="Commerce introuvable")
-
-
 @router.get("", response_model=list[ProductOut])
-def list_products(business_id: UUID, user: CurrentUser = Depends(get_current_user)) -> list[ProductOut]:
+def list_products(
+    business_id: UUID,
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=120),
+    low_stock: bool = Query(default=False),
+    include_inactive: bool = Query(default=False),
+    user: CurrentUser = Depends(get_current_user),
+) -> list[ProductOut]:
     with get_connection() as connection:
-        ensure_business(connection, business_id, user.id)
-        rows = connection.execute("select id, business_id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold, is_active, created_at from public.products where business_id = %s and is_active = true order by name", (business_id,)).fetchall()
-    return [ProductOut(**row) for row in rows]
+        return prod_service.list_products(
+            connection,
+            business_id,
+            user.id,
+            search=q,
+            category=category,
+            low_stock_only=low_stock,
+            include_inactive=include_inactive,
+        )
+
+
+@router.get("/meta")
+def product_meta(
+    business_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    with get_connection() as connection:
+        return prod_service.get_product_meta(connection, business_id, user.id)
 
 
 @router.post("", response_model=ProductOut, status_code=201)
 def create_product(payload: ProductCreate, user: CurrentUser = Depends(get_current_user)) -> ProductOut:
     with get_connection() as connection:
-        ensure_business(connection, payload.business_id, user.id)
-        row = connection.execute("insert into public.products (business_id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold) values (%s,%s,%s,%s,%s,%s,%s,%s) returning id, business_id, name, category, unit, purchase_price, sale_price, quantity, low_stock_threshold, is_active, created_at", (payload.business_id, payload.name.strip(), payload.category, payload.unit.strip(), payload.purchase_price, payload.sale_price, payload.quantity, payload.low_stock_threshold)).fetchone()
-    return ProductOut(**row)
+        return prod_service.create_product(connection, user.id, payload)
+
+
+@router.post("/bulk", status_code=201)
+def bulk_create_products(
+    payload: ProductBulkCreate,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    with get_connection() as connection:
+        return prod_service.bulk_create_products(connection, user.id, payload)
 
 
 @router.patch("/{product_id}", response_model=ProductOut)
-def update_product(product_id: UUID, payload: ProductUpdate, user: CurrentUser = Depends(get_current_user)) -> ProductOut:
-    fields = payload.model_dump(exclude_unset=True)
-    if not fields:
-        raise HTTPException(status_code=400, detail="Aucun champ à modifier")
-    fields = {key: value.strip() if isinstance(value, str) else value for key, value in fields.items()}
-    assignments = ", ".join(f"{key} = %s" for key in fields)
-    values = list(fields.values()) + [product_id, user.id]
+def update_product(
+    product_id: UUID,
+    payload: ProductUpdate,
+    user: CurrentUser = Depends(get_current_user),
+) -> ProductOut:
     with get_connection() as connection:
-        row = connection.execute(f"update public.products p set {assignments}, updated_at = now() from public.businesses b where p.id = %s and p.business_id = b.id and b.owner_id = %s returning p.id, p.business_id, p.name, p.category, p.unit, p.purchase_price, p.sale_price, p.quantity, p.low_stock_threshold, p.is_active, p.created_at", values).fetchone()
-    if not row:
-        raise HTTPException(status_code=404, detail="Produit introuvable")
-    return ProductOut(**row)
+        return prod_service.update_product(connection, product_id, user.id, payload)
 
 
 @router.post("/{product_id}/deactivate", status_code=204)
 def deactivate_product(product_id: UUID, user: CurrentUser = Depends(get_current_user)) -> None:
     with get_connection() as connection:
-        connection.execute("update public.products p set is_active = false, updated_at = now() from public.businesses b where p.id = %s and p.business_id = b.id and b.owner_id = %s", (product_id, user.id))
+        prod_service.set_product_active_state(connection, product_id, user.id, active=False)
 
+
+@router.post("/{product_id}/activate", status_code=204)
+def activate_product(product_id: UUID, user: CurrentUser = Depends(get_current_user)) -> None:
+    with get_connection() as connection:
+        prod_service.set_product_active_state(connection, product_id, user.id, active=True)
+
+
+@router.get("/{product_id}/price-history")
+def product_price_history(
+    product_id: UUID,
+    price_type: Literal["purchase", "sale"] = Query(default="purchase"),
+    start: datetime | None = Query(default=None),
+    end: datetime | None = Query(default=None),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    with get_connection() as connection:
+        return prod_service.get_product_price_history(
+            connection,
+            product_id,
+            user.id,
+            price_type=price_type,
+            start=start,
+            end=end,
+        )
